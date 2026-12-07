@@ -94,6 +94,15 @@ export function digitsSize(str: string, scale = 1): { width: number; height: num
  * glasses) to 255 (brightest green). Image containers are capped by firmware
  * at 288x144.
  */
+/**
+ * Unit steps to skip from `a` before a, a+1, a+2, … can reach a pixel. set()
+ * truncates toward zero, so the first value that can land is above -1.
+ */
+function skipOff(a: number): number { return a < -1 ? Math.ceil(-1 - a) : 0 }
+
+/** Lines with an endpoint beyond this are clipped to it first (the canvas is at most 288 wide). */
+const LINE_LIMIT = 4096
+
 export class Canvas {
   readonly width: number
   readonly height: number
@@ -112,7 +121,11 @@ export class Canvas {
     return this
   }
   rect(x: number, y: number, w: number, h: number, v = 255): this {
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, v)
+    // Loop only over the part that can land on the canvas: huge or infinite sizes
+    // used to spin the event loop. The pixels drawn are the same as before.
+    if (![x, y, w, h].every(Number.isFinite)) return this
+    const x1 = Math.min(x + w, this.width), y1 = Math.min(y + h, this.height)
+    for (let j = y + skipOff(y); j < y1; j++) for (let i = x + skipOff(x); i < x1; i++) this.set(i, j, v)
     return this
   }
   frame(x: number, y: number, w: number, h: number, v = 255): this {
@@ -122,6 +135,19 @@ export class Canvas {
   }
   line(x0: number, y0: number, x1: number, y1: number, v = 255): this {
     x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0
+    // Far-apart endpoints (up to 2^31) would walk billions of steps: clip the
+    // segment to a box well outside the canvas first (Liang-Barsky). Lines within
+    // the box are drawn exactly as before.
+    if (Math.max(Math.abs(x0), Math.abs(y0), Math.abs(x1), Math.abs(y1)) > LINE_LIMIT) {
+      const dx = x1 - x0, dy = y1 - y0
+      let t0 = 0, t1 = 1
+      for (const [p, q] of [[-dx, x0 + LINE_LIMIT], [dx, LINE_LIMIT - x0], [-dy, y0 + LINE_LIMIT], [dy, LINE_LIMIT - y0]]) {
+        if (p === 0) { if (q < 0) return this; continue }
+        const t = q / p
+        if (p < 0) { if (t > t1) return this; if (t > t0) t0 = t } else { if (t < t0) return this; if (t < t1) t1 = t }
+      }
+      ;[x0, y0, x1, y1] = [Math.round(x0 + t0 * dx), Math.round(y0 + t0 * dy), Math.round(x0 + t1 * dx), Math.round(y0 + t1 * dy)]
+    }
     const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0)
     const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1
     let err = dx + dy
@@ -135,7 +161,10 @@ export class Canvas {
     return this
   }
   circle(cx: number, cy: number, r: number, v = 255, fill = false): this {
-    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    // Same clipping as rect(): skip offsets that can only fall off the canvas.
+    if (![cx, cy, r].every(Number.isFinite)) return this
+    const yEnd = Math.min(r, this.height - cy), xEnd = Math.min(r, this.width - cx)
+    for (let y = -r + skipOff(cy - r); y <= yEnd; y++) for (let x = -r + skipOff(cx - r); x <= xEnd; x++) {
       const d = x * x + y * y
       if (fill ? d <= r * r : d <= r * r && d >= (r - 1) * (r - 1)) this.set(cx + x, cy + y, v)
     }
