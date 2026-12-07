@@ -34,8 +34,14 @@ function serveStatic(res: ServerResponse, file: string): boolean {
   return true
 }
 
+/** The request-target as a URL, or null when it does not parse (e.g. `GET //`). */
+function requestUrl(req: IncomingMessage): URL | null {
+  try { return new URL(req.url || '/', 'http://x') } catch { return null }
+}
+
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url || '/', 'http://x')
+  const url = requestUrl(req)
+  if (!url) { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad request'); return }
   const p = url.pathname
   try {
     // The glasses client: public, secret-free. Its token comes from the user.
@@ -84,7 +90,8 @@ const server = createServer(async (req, res) => {
 // ── WebSocket ────────────────────────────────────────────────────────
 const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 })
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url || '/', 'http://x')
+  const url = requestUrl(req)
+  if (!url) { socket.write('HTTP/1.1 400 Bad Request\r\n\r\n'); socket.destroy(); return }
   if (url.pathname !== '/ws') { socket.destroy(); return }
   if (tokenOf(req, url) !== TOKEN) {
     log('warn', `ws unauthorized from ${req.socket.remoteAddress}`)
