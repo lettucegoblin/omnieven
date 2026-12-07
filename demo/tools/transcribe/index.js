@@ -1021,7 +1021,15 @@ export default {
         omni.api('/notes').then(({ notes }) => {
           const byFolder = {}; for (const n of notes) { const f = n.path.includes('/') ? n.path.split('/')[0] : 'overview'; (byFolder[f] ??= []).push(n) }
           const el = document.getElementById('bm-notes')
-          el.innerHTML = Object.keys(byFolder).sort().map((f) => '<details><summary>' + f + ' (' + byFolder[f].length + ')</summary><ul class="rows">' + byFolder[f].map((n) => '<li><a href="#" data-note="' + n.path + '">' + n.title + '</a></li>').join('') + '</ul></details>').join('') || '<span class="muted">no notes yet</span>'
+          // built with textContent: note titles, paths and folders come from files and must not become markup
+          el.replaceChildren()
+          for (const f of Object.keys(byFolder).sort()) {
+            const d = document.createElement('details'), sum = document.createElement('summary'), ul = document.createElement('ul')
+            sum.textContent = f + ' (' + byFolder[f].length + ')'; ul.className = 'rows'
+            for (const n of byFolder[f]) { const li = document.createElement('li'), a = document.createElement('a'); a.href = '#'; a.dataset.note = n.path; a.textContent = n.title; li.append(a); ul.append(li) }
+            d.append(sum, ul); el.append(d)
+          }
+          if (!el.childElementCount) el.innerHTML = '<span class="muted">no notes yet</span>'
           for (const a of el.querySelectorAll('[data-note]')) a.onclick = (e) => { e.preventDefault(); fetch(omni.url('/note?path=' + encodeURIComponent(a.dataset.note))).then((r) => r.text()).then((t) => { const v = document.getElementById('bm-view'); v.style.display = 'block'; v.textContent = t; v.scrollIntoView() }) }
         })
         document.getElementById('import').onchange = async (e) => {
