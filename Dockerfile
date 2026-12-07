@@ -1,9 +1,15 @@
 FROM node:24-alpine AS client
+# The client typecheck follows shared/app.ts into ../server/*.ts and needs @types/node
+# (a root devDependency), so this stage needs the root deps and server/ as well.
+WORKDIR /src
+COPY package*.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
 WORKDIR /src/client
 COPY client/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY client/ ./
 COPY shared/ ../shared/
+COPY server/ ../server/
 RUN npm run build
 
 # Node >= 22.18 runs the TypeScript server directly (type stripping); no build.
