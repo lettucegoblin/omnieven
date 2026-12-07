@@ -31,11 +31,20 @@ export const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8
 mkdirSync(DATA_DIR, { recursive: true })
 
 // Token: env wins; otherwise generated once and persisted so restarts do not
-// force re-pairing the phone.
+// force re-pairing the phone. An empty OMNI_TOKEN (as in .env.example) counts as
+// unset. A token that is blank after trimming would match a request carrying no
+// token at all, so a blank or short one stops the server instead of disabling auth.
+const MIN_TOKEN_LENGTH = 16
+function checkedToken(t: string, source: string): string {
+  if (t.length >= MIN_TOKEN_LENGTH) return t
+  console.error(`Refusing to start: the token from ${source} is ${t.length ? `only ${t.length} characters` : 'blank'} (minimum ${MIN_TOKEN_LENGTH}). ` +
+    `Set a longer OMNI_TOKEN, or leave it empty and delete ${join(DATA_DIR, 'token')} to generate a new one.`)
+  process.exit(1)
+}
 function loadToken(): string {
-  if (process.env.OMNI_TOKEN) return process.env.OMNI_TOKEN.trim()
+  if (process.env.OMNI_TOKEN) return checkedToken(process.env.OMNI_TOKEN.trim(), 'OMNI_TOKEN')
   const f = join(DATA_DIR, 'token')
-  if (existsSync(f)) return readFileSync(f, 'utf8').trim()
+  if (existsSync(f)) return checkedToken(readFileSync(f, 'utf8').trim(), f)
   const t = randomBytes(12).toString('hex')
   writeFileSync(f, t + '\n', { mode: 0o600 })
   return t
